@@ -1,0 +1,1378 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AirShot v5 - 스마트 원격 사격장</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- PeerJS (WebRTC P2P 연결) -->
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;700;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            font-family: 'Noto Sans KR', sans-serif;
+            box-sizing: border-box;
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        html, body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #060a13;
+            color: #f8fafc;
+            touch-action: manipulation;
+        }
+        .tactical-grid {
+            background-image:
+                linear-gradient(rgba(34, 211, 238, 0.045) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(34, 211, 238, 0.045) 1px, transparent 1px);
+            background-size: 36px 36px;
+        }
+        .neon-text-cyan {
+            text-shadow: 0 0 14px rgba(34, 211, 238, 0.7);
+        }
+        .neon-box-cyan {
+            box-shadow: 0 0 22px rgba(34, 211, 238, 0.22), inset 0 0 14px rgba(34, 211, 238, 0.08);
+        }
+        .neon-box-rose {
+            box-shadow: 0 0 26px rgba(244, 63, 94, 0.4), inset 0 0 16px rgba(244, 63, 94, 0.18);
+        }
+        .fire-btn:active {
+            transform: scale(0.96);
+            box-shadow: 0 0 38px rgba(244, 63, 94, 0.88), inset 0 0 22px rgba(0, 0, 0, 0.45);
+        }
+        /* 배율 눈금 다이얼 */
+        .dial-ruler {
+            background: linear-gradient(90deg, rgba(15, 23, 42, 0.95) 0%, rgba(14, 116, 144, 0.22) 50%, rgba(15, 23, 42, 0.95) 100%);
+        }
+    </style>
+</head>
+<body class="tactical-grid flex flex-col items-center justify-center">
+
+    <!-- ==================== 1. 모드 선택 화면 ==================== -->
+    <div id="mode-screen" class="w-full max-w-4xl px-5 py-4 flex flex-col items-center justify-center gap-6 z-40">
+        <div class="text-center space-y-2">
+            <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-cyan-500/10 border border-cyan-400/40 text-cyan-300 text-xs font-bold tracking-wider">
+                <span>🎯</span>
+                <span>부드러운 보간 조준 · 1.0x~4.0x 배율 다이얼 · 3레인 좌우 표적</span>
+            </div>
+            <h1 class="text-4xl sm:text-6xl font-black tracking-tight text-white neon-text-cyan">
+                AIR SHOT <span class="text-cyan-400">v5</span>
+            </h1>
+            <p class="text-slate-400 text-xs sm:text-sm max-w-xl mx-auto leading-relaxed">
+                큰 화면(PC·iPad·TV)에 사격장을 띄우고 스마트폰 4자리 코드로 연결하세요.<br>
+                폰에서 배율 다이얼을 슬라이드해 1.0x~4.0x 스코프를 조절하고, 자이로 센서 또는 터치패드로 조준 후 발사합니다.
+            </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5 w-full max-w-2xl">
+            <!-- 큰 화면 모드 -->
+            <button type="button" onclick="openHostMode(false)"
+                class="group p-6 sm:p-7 rounded-3xl bg-slate-900/90 border-2 border-cyan-500/40 hover:border-cyan-400 neon-box-cyan transition-all flex flex-col items-center text-center gap-3 hover:-translate-y-0.5">
+                <div class="w-16 h-16 rounded-2xl bg-cyan-500/10 border border-cyan-400/30 flex items-center justify-center text-4xl group-hover:scale-105 transition-transform">
+                    🖥️
+                </div>
+                <div>
+                    <h2 class="text-xl sm:text-2xl font-bold text-white">큰 화면 (TV/PC/iPad)</h2>
+                    <p class="text-xs sm:text-sm text-slate-400 mt-1">방 코드 생성 및 좌우 이동 표적 사격장<br>(마우스 이동·휠 배율·클릭 테스트 지원)</p>
+                </div>
+                <span class="mt-1 px-5 py-2 rounded-full bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-sm">
+                    큰 화면 시작
+                </span>
+            </button>
+
+            <!-- 폰 컨트롤러 모드 -->
+            <button type="button" onclick="openControllerMode()"
+                class="group p-6 sm:p-7 rounded-3xl bg-slate-900/90 border-2 border-rose-500/40 hover:border-rose-400 transition-all flex flex-col items-center text-center gap-3 hover:-translate-y-0.5 hover:shadow-[0_0_24px_rgba(244,63,94,0.28)]">
+                <div class="w-16 h-16 rounded-2xl bg-rose-500/10 border border-rose-400/30 flex items-center justify-center text-4xl group-hover:scale-105 transition-transform">
+                    📱
+                </div>
+                <div>
+                    <h2 class="text-xl sm:text-2xl font-bold text-white">폰 컨트롤러</h2>
+                    <p class="text-xs sm:text-sm text-slate-400 mt-1">4자리 코드 연결 · 배율 다이얼(1.0x~4.0x)<br>자이로 센서 &amp; 터치패드 조준 · 발사</p>
+                </div>
+                <span class="mt-1 px-5 py-2 rounded-full bg-rose-500 hover:bg-rose-400 text-white font-black text-sm">
+                    컨트롤러 연결
+                </span>
+            </button>
+        </div>
+
+        <!-- 혼자 화면 테스트 바로가기 -->
+        <div class="flex flex-wrap items-center justify-center gap-3">
+            <button type="button" onclick="openHostMode(true)"
+                class="px-5 py-2.5 rounded-2xl bg-slate-800/90 hover:bg-slate-700 border border-slate-600 text-cyan-300 font-bold text-xs sm:text-sm transition">
+                ⚡ 혼자 화면 테스트 (마우스/터치 즉시 플레이)
+            </button>
+        </div>
+
+        <!-- 표적 안내 바 -->
+        <div class="bg-slate-900/75 border border-slate-800 rounded-2xl px-4 py-3 max-w-2xl w-full flex flex-wrap items-center justify-around gap-3 text-xs text-slate-300">
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-emerald-400 inline-block"></span> <strong>대형 표적</strong> (느림 · +10점)</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-cyan-400 inline-block"></span> <strong>중형 표적</strong> (보통 · +20점)</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-amber-400 inline-block"></span> <strong>소형 표적</strong> (빠름 · +40점)</span>
+        </div>
+    </div>
+
+    <!-- ==================== 2. 큰 화면 (HOST) ==================== -->
+    <div id="host-view" class="hidden w-full h-full relative overflow-hidden">
+        <!-- 상단 HUD -->
+        <div class="absolute top-0 left-0 right-0 z-20 p-3 sm:p-4 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+            <!-- 좌측: 연결 상태 & 방 코드 & 마우스 테스트 -->
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <div class="bg-slate-950/85 backdrop-blur-md border border-slate-700/90 rounded-2xl px-3.5 py-2 flex items-center gap-2.5">
+                    <span id="host-conn-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+                    <div>
+                        <div id="host-conn-label" class="text-[10px] text-slate-400 font-bold">폰 연결 대기</div>
+                        <div id="host-room-code" class="text-lg sm:text-xl font-black text-cyan-400 tracking-widest leading-tight">----</div>
+                    </div>
+                </div>
+
+                <button type="button" id="btn-mouse-test" onclick="toggleMouseTest()"
+                    class="px-3 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-200 transition">
+                    🖱️ 마우스 테스트: OFF
+                </button>
+            </div>
+
+            <!-- 중앙: 점수 / 시간 / 명중 / 배율 -->
+            <div class="flex items-center gap-2.5 sm:gap-4 bg-slate-950/85 backdrop-blur-md border border-slate-700/90 rounded-2xl px-4 py-2">
+                <div class="text-center px-1">
+                    <div class="text-[10px] text-slate-400 font-semibold">점수</div>
+                    <div id="hud-score" class="text-lg sm:text-2xl font-black text-white leading-none">0</div>
+                </div>
+                <div class="w-px h-7 bg-slate-800"></div>
+                <div class="text-center px-1">
+                    <div class="text-[10px] text-slate-400 font-semibold">남은 시간</div>
+                    <div id="hud-time" class="text-lg sm:text-2xl font-black text-cyan-400 leading-none">60</div>
+                </div>
+                <div class="w-px h-7 bg-slate-800"></div>
+                <div class="text-center px-1">
+                    <div class="text-[10px] text-slate-400 font-semibold">명중</div>
+                    <div id="hud-hits" class="text-lg sm:text-2xl font-black text-amber-400 leading-none">0</div>
+                </div>
+                <div class="w-px h-7 bg-slate-800"></div>
+                <div class="text-center px-1">
+                    <div class="text-[10px] text-slate-400 font-semibold">배율</div>
+                    <div id="hud-zoom" class="text-lg sm:text-2xl font-black text-emerald-400 leading-none">1.0x</div>
+                </div>
+            </div>
+
+            <!-- 우측: 음소거 / 시작 / 홈 -->
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <button type="button" id="btn-mute-host" onclick="toggleMute()"
+                    class="px-3 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 transition">
+                    🔊 소리 ON
+                </button>
+                <button type="button" onclick="startGameRound()"
+                    class="px-3.5 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs sm:text-sm transition shadow">
+                    ▶ 사격 시작
+                </button>
+                <button type="button" onclick="goHome()"
+                    class="px-3 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-300 transition">
+                    홈
+                </button>
+            </div>
+        </div>
+
+        <!-- 사격장 캔버스 -->
+        <canvas id="range-canvas" class="w-full h-full block"></canvas>
+
+        <!-- 대기 / 라운드 종료 오버레이 -->
+        <div id="host-overlay" class="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4">
+            <div class="bg-slate-900/95 border border-cyan-500/40 neon-box-cyan rounded-3xl p-6 sm:p-8 max-w-md w-full text-center space-y-4">
+                <div id="overlay-pill" class="inline-block px-3 py-1 rounded-full bg-cyan-500/15 text-cyan-300 text-xs font-bold">
+                    방 생성됨 · 연결 대기 중
+                </div>
+                <h2 id="overlay-heading" class="text-2xl sm:text-3xl font-black text-white">스마트폰을 연결하세요</h2>
+                <p id="overlay-subtext" class="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                    폰에서 <strong class="text-white">폰 컨트롤러</strong>를 열고 아래 4자리 코드를 입력하세요.<br>
+                    폰 없이 지금 바로 해 보려면 아래 버튼을 누르세요.
+                </p>
+
+                <div id="overlay-code-panel" class="py-3.5 rounded-2xl bg-slate-950 border border-slate-800">
+                    <div class="text-[11px] text-slate-400 mb-1">4자리 방 코드</div>
+                    <div id="overlay-code-value" class="text-5xl font-black tracking-[0.25em] text-cyan-400 neon-text-cyan pl-2">----</div>
+                </div>
+
+                <div id="overlay-summary" class="hidden grid grid-cols-3 gap-2 py-3 rounded-2xl bg-slate-950 border border-slate-800">
+                    <div>
+                        <div class="text-[11px] text-slate-400">점수</div>
+                        <div id="sum-score" class="text-2xl font-black text-white">0</div>
+                    </div>
+                    <div>
+                        <div class="text-[11px] text-slate-400">명중/발사</div>
+                        <div id="sum-hits" class="text-2xl font-black text-cyan-400">0/0</div>
+                    </div>
+                    <div>
+                        <div class="text-[11px] text-slate-400">명중률</div>
+                        <div id="sum-acc" class="text-2xl font-black text-emerald-400">0%</div>
+                    </div>
+                </div>
+
+                <div class="flex flex-col gap-2.5 pt-1">
+                    <button type="button" onclick="startGameRound()"
+                        class="w-full py-3.5 rounded-2xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-base transition shadow-lg">
+                        🎯 사격 시작 (60초)
+                    </button>
+                    <button type="button" onclick="toggleMouseTest(true)"
+                        class="w-full py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-xs sm:text-sm transition">
+                        🖱️ 마우스 테스트 모드로 시작 (휠: 1.0x~4.0x 배율)
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 3. 폰 컨트롤러 (CONTROLLER) ==================== -->
+    <div id="ctrl-view" class="hidden w-full h-full flex flex-col justify-between p-3 bg-slate-950">
+        <!-- 방 코드 연결 폼 -->
+        <div id="ctrl-pair-panel" class="flex-1 flex flex-col items-center justify-center gap-5 max-w-sm mx-auto w-full">
+            <div class="text-center space-y-1">
+                <div class="text-4xl mb-1">📱</div>
+                <h2 class="text-2xl font-black text-white">폰 컨트롤러 연결</h2>
+                <p class="text-xs sm:text-sm text-slate-400">큰 화면에 표시된 4자리 방 코드를 입력하세요</p>
+            </div>
+
+            <input id="ctrl-code-input" type="text" maxlength="4" inputmode="numeric" pattern="[0-9]*" placeholder="0000"
+                class="w-full text-center text-5xl font-black tracking-[0.28em] py-4 rounded-2xl bg-slate-900 border-2 border-slate-700 focus:border-cyan-400 text-cyan-400 outline-none">
+
+            <button type="button" id="btn-pair-connect" onclick="pairWithHost()"
+                class="w-full py-4 rounded-2xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-lg transition shadow-lg">
+                방 연결하기
+            </button>
+
+            <div id="ctrl-pair-msg" class="text-xs sm:text-sm font-bold text-center text-slate-300 min-h-[1.25rem]"></div>
+
+            <div class="flex items-center gap-4 pt-1">
+                <button type="button" onclick="enterStandaloneControllerTest()"
+                    class="text-xs font-bold text-cyan-400 underline">
+                    연결 없이 컨트롤러 화면 미리보기
+                </button>
+                <button type="button" onclick="goHome()"
+                    class="text-xs text-slate-500 underline">
+                    처음으로
+                </button>
+            </div>
+        </div>
+
+        <!-- 컨트롤러 조작 패드 -->
+        <div id="ctrl-pad-panel" class="hidden w-full h-full flex flex-col justify-between gap-2 max-w-lg mx-auto">
+            <!-- 센서 상태 진단 배너 -->
+            <div id="sensor-banner" class="w-full px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs font-bold flex items-center justify-between gap-2">
+                <span id="sensor-banner-msg" class="truncate">⚠️ [센서 켜기]를 누르거나 아래 터치패드로 조준하세요</span>
+                <span id="ctrl-link-badge" class="px-2 py-0.5 rounded-md bg-slate-900 text-[10px] text-emerald-400 shrink-0">대기</span>
+            </div>
+
+            <!-- 상단 유틸리티 버튼: 센서 켜기 / 영점 조절 / 소리 / 홈 -->
+            <div class="grid grid-cols-4 gap-1.5">
+                <button type="button" id="btn-enable-sensor" onclick="requestGyroSensor()"
+                    class="col-span-2 py-2.5 px-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center justify-center gap-1 transition active:scale-95">
+                    📡 센서 켜기
+                </button>
+                <button type="button" onclick="calibrateZero()"
+                    class="py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold text-xs flex items-center justify-center gap-1 transition active:scale-95">
+                    🎯 영점 조절
+                </button>
+                <div class="flex gap-1">
+                    <button type="button" id="btn-mute-ctrl" onclick="toggleMute()"
+                        class="flex-1 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200">
+                        🔊
+                    </button>
+                    <button type="button" onclick="goHome()"
+                        class="flex-1 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-slate-400">
+                        홈
+                    </button>
+                </div>
+            </div>
+
+            <!-- 길쭉한 인터랙티브 배율 다이얼 (1.0x ~ 4.0x) -->
+            <div class="bg-slate-900/95 border border-cyan-500/35 rounded-2xl p-2.5 space-y-1.5">
+                <div class="flex items-center justify-between px-1">
+                    <span class="text-xs font-bold text-cyan-300">🔍 스코프 배율 다이얼 (좌우로 도르륵 슬라이드)</span>
+                    <span id="dial-readout" class="text-sm font-black text-white bg-cyan-500/20 border border-cyan-400/50 px-2.5 py-0.5 rounded-lg">1.0x</span>
+                </div>
+                <div id="zoom-dial"
+                    class="dial-ruler relative w-full h-14 rounded-xl border border-slate-700 overflow-hidden cursor-ew-resize touch-none select-none">
+                    <!-- 눈금 캔버스 -->
+                    <canvas id="dial-canvas" class="w-full h-full block pointer-events-none"></canvas>
+                    <!-- 중앙 고정 인디케이터 바 -->
+                    <div class="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-rose-500 pointer-events-none shadow-[0_0_8px_#f43f5e]"></div>
+                    <div class="absolute -top-0.5 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[7px] border-t-rose-500 pointer-events-none"></div>
+                </div>
+            </div>
+
+            <!-- 터치패드 조준 영역 (자이로 백업 및 직접 조준) -->
+            <div id="aim-touchpad"
+                class="relative w-full h-36 sm:h-40 rounded-2xl bg-slate-900/90 border-2 border-dashed border-cyan-500/40 flex flex-col items-center justify-center gap-1 overflow-hidden touch-none">
+                <div class="text-xs font-bold text-cyan-300 pointer-events-none">👆 터치패드 조준 (폰 90° 세워 자이로 또는 드래그)</div>
+                <div id="aim-coord-label" class="text-[11px] font-mono text-slate-400 pointer-events-none">조준 좌표: 50%, 50%</div>
+                <div id="pad-puck" class="hidden absolute w-6 h-6 rounded-full bg-cyan-400/35 border-2 border-cyan-300 -translate-x-1/2 -translate-y-1/2 pointer-events-none"></div>
+            </div>
+
+            <!-- 대형 발사 버튼 -->
+            <button type="button" id="btn-trigger-fire"
+                class="fire-btn flex-1 min-h-[92px] w-full rounded-3xl bg-gradient-to-b from-rose-500 to-rose-700 border-4 border-rose-400/75 neon-box-rose text-white font-black text-3xl sm:text-4xl tracking-widest flex items-center justify-center gap-3 transition-transform">
+                <span>🔥</span>
+                <span>발사!</span>
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 1. 합성 사운드 엔진 (Web Audio API - 외부 오디오 파일 없음)
+        // =========================================================================
+        let audioCtx = null;
+        let isMuted = false;
+        let lastTickStep = null;
+
+        function ensureAudioCtx() {
+            if (isMuted) return null;
+            try {
+                if (!audioCtx) {
+                    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContextClass) audioCtx = new AudioContextClass();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+                return audioCtx;
+            } catch (err) {
+                return null;
+            }
+        }
+
+        function playTone(kind) {
+            if (isMuted) return;
+            const ctx = ensureAudioCtx();
+            if (!ctx) return;
+
+            try {
+                const now = ctx.currentTime;
+                if (kind === 'fire') {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(580, now);
+                    osc.frequency.exponentialRampToValueAtTime(95, now + 0.11);
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.115);
+                } else if (kind === 'hit' || kind === 'smallHit') {
+                    const notes = kind === 'smallHit' ? [1046.5, 1318.5, 1567.98] : [880, 1318.5];
+                    notes.forEach((freq, idx) => {
+                        const osc = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        osc.type = 'triangle';
+                        osc.frequency.setValueAtTime(freq, now + idx * 0.035);
+                        gain.gain.setValueAtTime(0.2, now + idx * 0.035);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.035 + 0.18);
+                        osc.connect(gain);
+                        gain.connect(ctx.destination);
+                        osc.start(now + idx * 0.035);
+                        osc.stop(now + idx * 0.035 + 0.185);
+                    });
+                } else if (kind === 'tick') {
+                    // 다이얼 눈금 틱 사운드
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(920, now);
+                    osc.frequency.exponentialRampToValueAtTime(420, now + 0.025);
+                    gain.gain.setValueAtTime(0.07, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.03);
+                }
+            } catch (err) {
+                // 오디오 제한 환경 무시
+            }
+        }
+
+        function toggleMute() {
+            isMuted = !isMuted;
+            if (!isMuted) ensureAudioCtx();
+            const label = isMuted ? '🔇 소리 OFF' : '🔊 소리 ON';
+            const ctrlLabel = isMuted ? '🔇' : '🔊';
+            const hBtn = document.getElementById('btn-mute-host');
+            const cBtn = document.getElementById('btn-mute-ctrl');
+            if (hBtn) hBtn.textContent = label;
+            if (cBtn) cBtn.textContent = ctrlLabel;
+        }
+
+        // =========================================================================
+        // 2. 화면 네비게이션 & PeerJS P2P 연결 관리
+        // =========================================================================
+        const ROOM_PREFIX = 'airshot-v5-room-';
+        let peerInstance = null;
+        let dataConn = null;
+        let currentRole = null; // 'host' | 'controller'
+
+        function showView(viewId) {
+            ['mode-screen', 'host-view', 'ctrl-view'].forEach(id => {
+                document.getElementById(id).classList.add('hidden');
+            });
+            document.getElementById(viewId).classList.remove('hidden');
+        }
+
+        function goHome() {
+            stopRoundTimer();
+            if (dataConn) {
+                try { dataConn.close(); } catch (e) {}
+                dataConn = null;
+            }
+            if (peerInstance) {
+                try { peerInstance.destroy(); } catch (e) {}
+                peerInstance = null;
+            }
+            currentRole = null;
+            showView('mode-screen');
+        }
+
+        function openHostMode(quickMouseTest) {
+            ensureAudioCtx();
+            currentRole = 'host';
+            showView('host-view');
+            initHostRange();
+            if (quickMouseTest) {
+                toggleMouseTest(true);
+                startGameRound();
+            }
+        }
+
+        function openControllerMode() {
+            ensureAudioCtx();
+            currentRole = 'controller';
+            showView('ctrl-view');
+            initControllerPad();
+        }
+
+        function enterStandaloneControllerTest() {
+            ensureAudioCtx();
+            document.getElementById('ctrl-pair-panel').classList.add('hidden');
+            document.getElementById('ctrl-pad-panel').classList.remove('hidden');
+            document.getElementById('ctrl-link-badge').textContent = '단독 테스트';
+            updateSensorBanner('💡 단독 테스트 중: [센서 켜기] 또는 터치패드/다이얼을 조작해 보세요.', 'warn');
+            renderZoomDialCanvas();
+        }
+
+        // =========================================================================
+        // 3. 큰 화면 사격장 엔진 (부드러운 lerp 조준 + 3레인 좌우 표적 + 1.0x~4.0x 스코프)
+        // =========================================================================
+        const canvas = document.getElementById('range-canvas');
+        const ctx = canvas.getContext('2d');
+
+        // 3개 수평 레인 정의 (대: 느림 +10, 중: 보통 +20, 소: 빠름 +40)
+        const LANE_SPECS = [
+            { laneIndex: 0, yRatio: 0.28, sizeType: 'small',  radius: 18, speed: 0.0044, points: 40, color: '#facc15', ring: '#f59e0b', tag: '소형 +40' },
+            { laneIndex: 1, yRatio: 0.52, sizeType: 'medium', radius: 30, speed: 0.0025, points: 20, color: '#22d3ee', ring: '#38bdf8', tag: '중형 +20' },
+            { laneIndex: 2, yRatio: 0.76, sizeType: 'large',  radius: 46, speed: 0.0013, points: 10, color: '#34d399', ring: '#10b981', tag: '대형 +10' }
+        ];
+
+        const hostState = {
+            active: false,
+            mouseTest: false,
+            score: 0,
+            shots: 0,
+            hits: 0,
+            timeLeft: 60,
+            // 정규화 좌표 (0.0 ~ 1.0) - 단일 진실 좌표계
+            targetAimX: 0.5,
+            targetAimY: 0.5,
+            aimX: 0.5,
+            aimY: 0.5,
+            // 배율 (1.0 ~ 4.0)
+            targetZoom: 1.0,
+            zoom: 1.0,
+            // 피드백 효과
+            recoil: 0,
+            flash: 0
+        };
+
+        let laneTargets = []; // 항상 3개의 레인 표적 유지
+        let bursts = [];
+        let popups = [];
+        let roundTimerId = null;
+        let rafId = null;
+        let hostInitialized = false;
+
+        function resizeRangeCanvas() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            canvas.width = Math.floor(w * dpr);
+            canvas.height = Math.floor(h * dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        function createLaneTarget(spec, startX) {
+            const dir = Math.random() >= 0.5 ? 1 : -1;
+            return {
+                laneIndex: spec.laneIndex,
+                yRatio: spec.yRatio,
+                xRatio: typeof startX === 'number' ? startX : (0.15 + Math.random() * 0.7),
+                vx: dir * spec.speed,
+                radius: spec.radius,
+                points: spec.points,
+                color: spec.color,
+                ring: spec.ring,
+                tag: spec.tag,
+                respawnTimer: 0 // > 0 일 때 짧은 리스폰 대기 (0.3초)
+            };
+        }
+
+        function resetLaneTargets() {
+            laneTargets = LANE_SPECS.map((spec, i) => {
+                const initialX = 0.22 + i * 0.28;
+                return createLaneTarget(spec, initialX);
+            });
+        }
+
+        function initHostRange() {
+            resizeRangeCanvas();
+            resetLaneTargets();
+
+            const roomCode = Math.floor(1000 + Math.random() * 9000).toString();
+            document.getElementById('host-room-code').textContent = roomCode;
+            document.getElementById('overlay-code-value').textContent = roomCode;
+            document.getElementById('host-conn-label').textContent = '방 코드 생성됨';
+            document.getElementById('host-conn-dot').className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse';
+
+            if (typeof Peer !== 'undefined') {
+                try {
+                    peerInstance = new Peer(ROOM_PREFIX + roomCode);
+                    peerInstance.on('open', () => {
+                        document.getElementById('host-conn-label').textContent = '연결 대기 중';
+                    });
+                    peerInstance.on('connection', (conn) => {
+                        dataConn = conn;
+                        document.getElementById('host-conn-label').textContent = '폰 연결됨';
+                        document.getElementById('host-conn-dot').className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+
+                        document.getElementById('overlay-pill').textContent = '컨트롤러 연결 완료';
+                        document.getElementById('overlay-pill').className = 'inline-block px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold';
+                        document.getElementById('overlay-heading').textContent = '사격 준비 완료!';
+                        document.getElementById('overlay-subtext').textContent = '사격 시작 버튼을 누르거나 폰에서 발사 버튼을 누르세요.';
+
+                        conn.on('data', handleHostIncomingMessage);
+                        conn.on('close', () => {
+                            document.getElementById('host-conn-label').textContent = '연결 끊김';
+                            document.getElementById('host-conn-dot').className = 'w-2.5 h-2.5 rounded-full bg-rose-500';
+                        });
+                    });
+                    peerInstance.on('error', () => {
+                        document.getElementById('host-conn-label').textContent = 'P2P 대기(테스트 가능)';
+                    });
+                } catch (err) {
+                    document.getElementById('host-conn-label').textContent = '오프라인 테스트 모드';
+                }
+            }
+
+            if (!hostInitialized) {
+                hostInitialized = true;
+                bindHostInputListeners();
+                window.addEventListener('resize', resizeRangeCanvas);
+                rafId = requestAnimationFrame(renderRangeLoop);
+            }
+        }
+
+        function handleHostIncomingMessage(msg) {
+            if (!msg || typeof msg !== 'object') return;
+            if (msg.type === 'aim' && typeof msg.x === 'number' && typeof msg.y === 'number') {
+                hostState.targetAimX = clampNorm(msg.x);
+                hostState.targetAimY = clampNorm(msg.y);
+            } else if (msg.type === 'zoom' && typeof msg.value === 'number') {
+                setTargetZoom(msg.value);
+            } else if (msg.type === 'fire') {
+                if (typeof msg.x === 'number' && typeof msg.y === 'number') {
+                    hostState.targetAimX = clampNorm(msg.x);
+                    hostState.targetAimY = clampNorm(msg.y);
+                    // 발사 순간 즉각 좌표 반영 후 명중 판정
+                    hostState.aimX = hostState.targetAimX;
+                    hostState.aimY = hostState.targetAimY;
+                }
+                if (!hostState.active) {
+                    startGameRound();
+                } else {
+                    executeShotAtCurrentAim();
+                }
+            }
+        }
+
+        function setTargetZoom(val) {
+            const clamped = Math.max(1.0, Math.min(4.0, Number(val) || 1.0));
+            hostState.targetZoom = clamped;
+            document.getElementById('hud-zoom').textContent = clamped.toFixed(1) + 'x';
+        }
+
+        function toggleMouseTest(forceOn) {
+            const nextState = typeof forceOn === 'boolean' ? forceOn : !hostState.mouseTest;
+            hostState.mouseTest = nextState;
+            const btn = document.getElementById('btn-mouse-test');
+            if (nextState) {
+                btn.textContent = '🖱️ 마우스 테스트: ON';
+                btn.className = 'px-3 py-2.5 rounded-xl bg-cyan-400 text-slate-950 border border-cyan-300 text-xs font-black transition';
+            } else {
+                btn.textContent = '🖱️ 마우스 테스트: OFF';
+                btn.className = 'px-3 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-200 transition';
+            }
+        }
+
+        function bindHostInputListeners() {
+            canvas.addEventListener('mousemove', (e) => {
+                if (!hostState.mouseTest) return;
+                const rect = canvas.getBoundingClientRect();
+                hostState.targetAimX = clampNorm((e.clientX - rect.left) / rect.width);
+                hostState.targetAimY = clampNorm((e.clientY - rect.top) / rect.height);
+            });
+
+            canvas.addEventListener('wheel', (e) => {
+                if (!hostState.mouseTest) return;
+                e.preventDefault();
+                const delta = e.deltaY < 0 ? 0.25 : -0.25;
+                const nextZ = Math.max(1.0, Math.min(4.0, hostState.targetZoom + delta));
+                setTargetZoom(nextZ);
+                playTone('tick');
+            }, { passive: false });
+
+            canvas.addEventListener('mousedown', (e) => {
+                if (!hostState.mouseTest || e.button !== 0) return;
+                const rect = canvas.getBoundingClientRect();
+                hostState.targetAimX = clampNorm((e.clientX - rect.left) / rect.width);
+                hostState.targetAimY = clampNorm((e.clientY - rect.top) / rect.height);
+                hostState.aimX = hostState.targetAimX;
+                hostState.aimY = hostState.targetAimY;
+                if (!hostState.active) {
+                    startGameRound();
+                } else {
+                    executeShotAtCurrentAim();
+                }
+            });
+        }
+
+        function startGameRound() {
+            ensureAudioCtx();
+            stopRoundTimer();
+            resetLaneTargets();
+            bursts = [];
+            popups = [];
+
+            hostState.active = true;
+            hostState.score = 0;
+            hostState.shots = 0;
+            hostState.hits = 0;
+            hostState.timeLeft = 60;
+            hostState.recoil = 0;
+            hostState.flash = 0;
+            updateHostHud();
+
+            document.getElementById('host-overlay').classList.add('hidden');
+
+            roundTimerId = setInterval(() => {
+                hostState.timeLeft -= 1;
+                updateHostHud();
+                if (hostState.timeLeft <= 0) {
+                    finishGameRound();
+                }
+            }, 1000);
+        }
+
+        function stopRoundTimer() {
+            if (roundTimerId) {
+                clearInterval(roundTimerId);
+                roundTimerId = null;
+            }
+        }
+
+        function finishGameRound() {
+            stopRoundTimer();
+            hostState.active = false;
+            setTargetZoom(1.0);
+
+            const acc = hostState.shots > 0 ? Math.round((hostState.hits / hostState.shots) * 100) : 0;
+            document.getElementById('host-overlay').classList.remove('hidden');
+            document.getElementById('overlay-pill').textContent = '라운드 종료';
+            document.getElementById('overlay-pill').className = 'inline-block px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold';
+            document.getElementById('overlay-heading').textContent = '사격 결과';
+            document.getElementById('overlay-subtext').textContent = '기록을 확인하고 다시 사격을 시작하세요.';
+            document.getElementById('overlay-code-panel').classList.add('hidden');
+            document.getElementById('overlay-summary').classList.remove('hidden');
+
+            document.getElementById('sum-score').textContent = String(hostState.score);
+            document.getElementById('sum-hits').textContent = `${hostState.hits}/${hostState.shots}`;
+            document.getElementById('sum-acc').textContent = `${acc}%`;
+        }
+
+        function updateHostHud() {
+            document.getElementById('hud-score').textContent = String(hostState.score);
+            document.getElementById('hud-time').textContent = String(Math.max(0, hostState.timeLeft));
+            document.getElementById('hud-hits').textContent = String(hostState.hits);
+            document.getElementById('hud-zoom').textContent = hostState.zoom.toFixed(1) + 'x';
+        }
+
+        // 현재 조준점 (aimX, aimY) 위치에 정확히 발사 판정
+        function executeShotAtCurrentAim() {
+            const viewW = window.innerWidth;
+            const viewH = window.innerHeight;
+            const shotX = hostState.aimX * viewW;
+            const shotY = hostState.aimY * viewH;
+
+            hostState.shots += 1;
+            hostState.recoil = 12;
+            hostState.flash = 1.0;
+            playTone('fire');
+
+            let hitTarget = null;
+            // 작은 표적부터 우선 판정
+            const sortedIndices = [0, 1, 2];
+            for (const idx of sortedIndices) {
+                const t = laneTargets[idx];
+                if (!t || t.respawnTimer > 0) continue;
+                const tx = t.xRatio * viewW;
+                const ty = t.yRatio * viewH;
+                const dist = Math.hypot(shotX - tx, shotY - ty);
+                if (dist <= t.radius + 3) {
+                    hitTarget = t;
+                    break;
+                }
+            }
+
+            if (hitTarget) {
+                hostState.hits += 1;
+                hostState.score += hitTarget.points;
+                playTone(hitTarget.points >= 40 ? 'smallHit' : 'hit');
+                spawnHitBurst(shotX, shotY, hitTarget.color, 18);
+                popups.push({
+                    x: shotX,
+                    y: shotY - 12,
+                    text: `+${hitTarget.points}`,
+                    color: hitTarget.color,
+                    alpha: 1.0
+                });
+                // 표적은 사라지지 않고 0.3초 뒤 같은 레인에서 깔끔히 리스폰
+                hitTarget.respawnTimer = 0.3;
+            } else {
+                spawnHitBurst(shotX, shotY, '#94a3b8', 7);
+            }
+
+            updateHostHud();
+        }
+
+        function spawnHitBurst(x, y, color, count) {
+            for (let i = 0; i < count; i++) {
+                const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+                const speed = 2.2 + Math.random() * 5.2;
+                bursts.push({
+                    x, y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    radius: 2 + Math.random() * 3,
+                    color,
+                    alpha: 1.0
+                });
+            }
+        }
+
+        function clampNorm(v) {
+            return Math.max(0.01, Math.min(0.99, v));
+        }
+
+        let lastFrameTime = performance.now();
+
+        function renderRangeLoop(now) {
+            const dtSec = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
+            lastFrameTime = now;
+
+            // 1. 실크처럼 부드러운 보간(lerp) - 줌 배율이 높을수록 세밀한 추종
+            const aimLerp = 1 - Math.pow(0.0008, dtSec);
+            hostState.aimX += (hostState.targetAimX - hostState.aimX) * aimLerp;
+            hostState.aimY += (hostState.targetAimY - hostState.aimY) * aimLerp;
+
+            const zoomLerp = 1 - Math.pow(0.0015, dtSec);
+            hostState.zoom += (hostState.targetZoom - hostState.zoom) * zoomLerp;
+            document.getElementById('hud-zoom').textContent = hostState.zoom.toFixed(1) + 'x';
+
+            hostState.recoil *= Math.pow(0.02, dtSec);
+            hostState.flash *= Math.pow(0.005, dtSec);
+
+            const viewW = window.innerWidth;
+            const viewH = window.innerHeight;
+            ctx.clearRect(0, 0, viewW, viewH);
+
+            // 2. 3개 레인 표적 좌우 이동 업데이트 (화면 밖 이탈/소멸 방지)
+            const frameScale = dtSec * 60;
+            for (let i = 0; i < laneTargets.length; i++) {
+                const t = laneTargets[i];
+                if (!t) continue;
+                if (t.respawnTimer > 0) {
+                    t.respawnTimer = Math.max(0, t.respawnTimer - dtSec);
+                    if (t.respawnTimer === 0) {
+                        const spec = LANE_SPECS[i];
+                        laneTargets[i] = createLaneTarget(spec);
+                    }
+                    continue;
+                }
+                const marginRatio = (t.radius + 14) / Math.max(300, viewW);
+                t.xRatio += t.vx * frameScale;
+                if (t.xRatio <= marginRatio) {
+                    t.xRatio = marginRatio;
+                    t.vx = Math.abs(t.vx);
+                } else if (t.xRatio >= 1 - marginRatio) {
+                    t.xRatio = 1 - marginRatio;
+                    t.vx = -Math.abs(t.vx);
+                }
+            }
+
+            const ax = hostState.aimX * viewW;
+            const ay = hostState.aimY * viewH;
+
+            // 3. 월드 렌더링 (배율 줌 적용 시 현재 조준점이 중앙에 오도록 변환)
+            ctx.save();
+            if (hostState.zoom > 1.005) {
+                ctx.translate(viewW / 2, viewH / 2);
+                ctx.scale(hostState.zoom, hostState.zoom);
+                ctx.translate(-ax, -ay);
+            }
+
+            // 3개 수평 레인 라인
+            LANE_SPECS.forEach(spec => {
+                const ly = spec.yRatio * viewH;
+                ctx.strokeStyle = 'rgba(34, 211, 238, 0.08)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(24, ly);
+                ctx.lineTo(viewW - 24, ly);
+                ctx.stroke();
+            });
+
+            // 원형 표적 렌더링 (대/중/소)
+            for (const t of laneTargets) {
+                if (!t || t.respawnTimer > 0) continue;
+                const tx = t.xRatio * viewW;
+                const ty = t.yRatio * viewH;
+
+                ctx.beginPath();
+                ctx.arc(tx, ty, t.radius, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+                ctx.fill();
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = t.color;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(tx, ty, t.radius * 0.64, 0, Math.PI * 2);
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = t.ring;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(tx, ty, t.radius * 0.28, 0, Math.PI * 2);
+                ctx.fillStyle = t.color;
+                ctx.fill();
+
+                ctx.fillStyle = '#cbd5e1';
+                ctx.font = 'bold 11px "Noto Sans KR"';
+                ctx.textAlign = 'center';
+                ctx.fillText(t.tag, tx, ty + t.radius + 15);
+            }
+
+            // 명중/발사 파티클
+            for (let i = bursts.length - 1; i >= 0; i--) {
+                const b = bursts[i];
+                b.x += b.vx * frameScale;
+                b.y += b.vy * frameScale;
+                b.alpha -= 2.6 * dtSec;
+                if (b.alpha <= 0) {
+                    bursts.splice(i, 1);
+                    continue;
+                }
+                ctx.globalAlpha = Math.max(0, b.alpha);
+                ctx.fillStyle = b.color;
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+
+            // 총구 섬광
+            if (hostState.flash > 0.05) {
+                ctx.save();
+                ctx.globalAlpha = hostState.flash;
+                ctx.fillStyle = '#fef08a';
+                ctx.beginPath();
+                ctx.arc(ax, ay, 16 * hostState.flash, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            // 점수 팝업
+            for (let i = popups.length - 1; i >= 0; i--) {
+                const p = popups[i];
+                p.y -= 55 * dtSec;
+                p.alpha -= 1.8 * dtSec;
+                if (p.alpha <= 0) {
+                    popups.splice(i, 1);
+                    continue;
+                }
+                ctx.globalAlpha = Math.max(0, p.alpha);
+                ctx.fillStyle = p.color;
+                ctx.font = '900 20px "Noto Sans KR"';
+                ctx.textAlign = 'center';
+                ctx.fillText(p.text, p.x, p.y);
+            }
+            ctx.globalAlpha = 1;
+            ctx.restore();
+
+            // 4. 스코프 뷰(1.05x 초과 시) 또는 일반 조준선 그리기
+            if (hostState.zoom > 1.05) {
+                const scopeR = Math.min(viewW, viewH) * 0.34;
+                ctx.save();
+                ctx.fillStyle = 'rgba(2, 6, 23, 0.68)';
+                ctx.beginPath();
+                ctx.rect(0, 0, viewW, viewH);
+                ctx.arc(viewW / 2, viewH / 2, scopeR, 0, Math.PI * 2, true);
+                ctx.fill();
+
+                ctx.strokeStyle = '#22d3ee';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(viewW / 2, viewH / 2, scopeR, 0, Math.PI * 2);
+                ctx.stroke();
+
+                ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(viewW / 2 - scopeR, viewH / 2);
+                ctx.lineTo(viewW / 2 + scopeR, viewH / 2);
+                ctx.moveTo(viewW / 2, viewH / 2 - scopeR);
+                ctx.lineTo(viewW / 2, viewH / 2 + scopeR);
+                ctx.stroke();
+
+                ctx.fillStyle = '#f43f5e';
+                ctx.beginPath();
+                ctx.arc(viewW / 2, viewH / 2, 4, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#67e8f9';
+                ctx.font = 'bold 13px "Noto Sans KR"';
+                ctx.textAlign = 'center';
+                ctx.fillText(`SCOPE ${hostState.zoom.toFixed(1)}x`, viewW / 2, viewH / 2 + scopeR + 22);
+                ctx.restore();
+            } else {
+                const r = 18 + hostState.recoil;
+                ctx.save();
+                ctx.strokeStyle = '#22d3ee';
+                ctx.lineWidth = 2.4;
+                ctx.beginPath();
+                ctx.arc(ax, ay, r, 0, Math.PI * 2);
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(ax - r - 8, ay); ctx.lineTo(ax - r + 5, ay);
+                ctx.moveTo(ax + r - 5, ay); ctx.lineTo(ax + r + 8, ay);
+                ctx.moveTo(ax, ay - r - 8); ctx.lineTo(ax, ay - r + 5);
+                ctx.moveTo(ax, ay + r - 5); ctx.lineTo(ax, ay + r + 8);
+                ctx.stroke();
+
+                ctx.fillStyle = '#f43f5e';
+                ctx.beginPath();
+                ctx.arc(ax, ay, 3.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            rafId = requestAnimationFrame(renderRangeLoop);
+        }
+
+        // =========================================================================
+        // 4. 폰 컨트롤러 (1.0x~4.0x 배율 다이얼 + 자이로 센서 + 터치패드 + 발사)
+        // =========================================================================
+        let ctrlZoom = 1.0; // 1.0 ~ 4.0
+        let ctrlAimX = 0.5;
+        let ctrlAimY = 0.5;
+        let zeroOffset = { alpha: 0, beta: 0, gamma: 0 };
+        let latestRawGyro = { alpha: 0, beta: 0, gamma: 0 };
+        let hasZeroCalibrated = false;
+        let gyroListening = false;
+        let gyroSampleCount = 0;
+        let controllerBound = false;
+
+        function pairWithHost() {
+            ensureAudioCtx();
+            const code = (document.getElementById('ctrl-code-input').value || '').trim();
+            const msgEl = document.getElementById('ctrl-pair-msg');
+            if (!/^\d{4}$/.test(code)) {
+                msgEl.textContent = '4자리 숫자를 정확히 입력해 주세요.';
+                msgEl.className = 'text-xs sm:text-sm font-bold text-center text-rose-400';
+                return;
+            }
+
+            msgEl.textContent = '연결을 시도하는 중...';
+            msgEl.className = 'text-xs sm:text-sm font-bold text-center text-cyan-300';
+
+            if (typeof Peer === 'undefined') {
+                msgEl.textContent = '네트워크(PeerJS)를 불러오지 못했습니다. 단독 미리보기를 이용하세요.';
+                msgEl.className = 'text-xs sm:text-sm font-bold text-center text-amber-300';
+                return;
+            }
+
+            try {
+                peerInstance = new Peer();
+                peerInstance.on('open', () => {
+                    dataConn = peerInstance.connect(ROOM_PREFIX + code);
+                    dataConn.on('open', () => {
+                        document.getElementById('ctrl-pair-panel').classList.add('hidden');
+                        document.getElementById('ctrl-pad-panel').classList.remove('hidden');
+                        document.getElementById('ctrl-link-badge').textContent = '연결됨';
+                        renderZoomDialCanvas();
+                        diagnoseSensorState();
+                    });
+                    dataConn.on('error', () => {
+                        msgEl.textContent = '방 연결에 실패했습니다. 코드를 확인해 주세요.';
+                        msgEl.className = 'text-xs sm:text-sm font-bold text-center text-rose-400';
+                    });
+                });
+                peerInstance.on('error', () => {
+                    msgEl.textContent = '연결 오류가 발생했습니다. 다시 시도해 주세요.';
+                    msgEl.className = 'text-xs sm:text-sm font-bold text-center text-rose-400';
+                });
+            } catch (err) {
+                msgEl.textContent = '연결 초기화 실패';
+                msgEl.className = 'text-xs sm:text-sm font-bold text-center text-rose-400';
+            }
+        }
+
+        function updateSensorBanner(text, tone) {
+            const banner = document.getElementById('sensor-banner');
+            const msg = document.getElementById('sensor-banner-msg');
+            msg.textContent = text;
+            if (tone === 'ok') {
+                banner.className = 'w-full px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/45 text-emerald-200 text-xs font-bold flex items-center justify-between gap-2';
+            } else if (tone === 'err') {
+                banner.className = 'w-full px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-bold flex items-center justify-between gap-2';
+            } else {
+                banner.className = 'w-full px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/45 text-amber-200 text-xs font-bold flex items-center justify-between gap-2';
+            }
+        }
+
+        function diagnoseSensorState() {
+            const inIframe = window.self !== window.top;
+            const secure = window.isSecureContext || location.protocol === 'https:' || location.hostname === 'localhost';
+            if (!secure) {
+                updateSensorBanner('⚠️ HTTPS가 아닌 환경입니다. 터치패드 조준을 사용하세요.', 'err');
+            } else if (inIframe) {
+                updateSensorBanner('⚠️ 미리보기 창(iframe)에서는 센서가 차단될 수 있습니다 (터치패드 사용 가능)', 'warn');
+            } else if (typeof DeviceOrientationEvent === 'undefined') {
+                updateSensorBanner('⚠️ 모션 센서를 지원하지 않는 기기입니다. 터치패드로 조준하세요.', 'warn');
+            } else {
+                updateSensorBanner('📡 [센서 켜기]를 누르거나 폰을 90° 세워 조준하세요 (터치패드 상시 가능)', 'warn');
+            }
+        }
+
+        function requestGyroSensor() {
+            ensureAudioCtx();
+            if (typeof DeviceOrientationEvent === 'undefined') {
+                updateSensorBanner('⚠️ 이 브라우저는 모션 센서를 지원하지 않습니다. 터치패드를 이용하세요.', 'warn');
+                return;
+            }
+
+            if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+                DeviceOrientationEvent.requestPermission()
+                    .then((permissionState) => {
+                        if (permissionState === 'granted') {
+                            attachGyroListener();
+                        } else {
+                            updateSensorBanner('❌ 센서 권한이 거부되었습니다. Safari 설정/탭을 확인하거나 터치패드를 쓰세요.', 'err');
+                        }
+                    })
+                    .catch(() => {
+                        updateSensorBanner('⚠️ 권한 요청이 차단되었습니다(iframe/보안 정책). 터치패드로 조준하세요.', 'warn');
+                    });
+            } else {
+                attachGyroListener();
+            }
+        }
+
+        function attachGyroListener() {
+            if (gyroListening) {
+                calibrateZero();
+                return;
+            }
+            gyroListening = true;
+            gyroSampleCount = 0;
+
+            const btn = document.getElementById('btn-enable-sensor');
+            btn.textContent = '📡 센서 대기 중...';
+            btn.className = 'col-span-2 py-2.5 px-2 rounded-xl bg-cyan-500/20 border border-cyan-400 text-cyan-200 font-black text-xs flex items-center justify-center gap-1';
+
+            setTimeout(() => {
+                if (gyroSampleCount === 0) {
+                    updateSensorBanner('⚠️ 센서 신호가 없습니다(iframe/PC). 터치패드 드래그로 조준하세요.', 'warn');
+                    btn.textContent = '📡 센서 재시도';
+                    btn.className = 'col-span-2 py-2.5 px-2 rounded-xl bg-slate-800 border border-slate-600 text-amber-300 font-bold text-xs flex items-center justify-center gap-1';
+                }
+            }, 1400);
+
+            window.addEventListener('deviceorientation', (ev) => {
+                if (ev.alpha === null && ev.beta === null && ev.gamma === null) return;
+                gyroSampleCount += 1;
+                if (gyroSampleCount === 1) {
+                    updateSensorBanner('✅ 자이로 센서 활성! (폰을 90° 세워 조준)', 'ok');
+                    btn.textContent = '✅ 센서 켜짐';
+                    btn.className = 'col-span-2 py-2.5 px-2 rounded-xl bg-emerald-500/20 border border-emerald-400 text-emerald-200 font-black text-xs flex items-center justify-center gap-1';
+                }
+
+                latestRawGyro = {
+                    alpha: Number(ev.alpha) || 0,
+                    beta: Number(ev.beta) || 0,
+                    gamma: Number(ev.gamma) || 0
+                };
+
+                if (!hasZeroCalibrated) {
+                    zeroOffset = { ...latestRawGyro };
+                    hasZeroCalibrated = true;
+                }
+
+                let dYaw = latestRawGyro.alpha - zeroOffset.alpha;
+                if (dYaw > 180) dYaw -= 360;
+                if (dYaw < -180) dYaw += 360;
+                const dPitch = latestRawGyro.beta - zeroOffset.beta;
+
+                // 배율에 비례해 조준 감도를 낮춰 고배율 정밀 조준 지원
+                const baseSens = 0.032 / Math.sqrt(ctrlZoom);
+                ctrlAimX = clampNorm(0.5 - dYaw * baseSens);
+                ctrlAimY = clampNorm(0.5 - dPitch * baseSens);
+
+                sendAimUpdate();
+            });
+        }
+
+        function calibrateZero() {
+            ensureAudioCtx();
+            zeroOffset = { ...latestRawGyro };
+            hasZeroCalibrated = true;
+            ctrlAimX = 0.5;
+            ctrlAimY = 0.5;
+            sendAimUpdate();
+            updateCoordReadout();
+            if (navigator.vibrate) {
+                try { navigator.vibrate(25); } catch (e) {}
+            }
+        }
+
+        function sendAimUpdate() {
+            updateCoordReadout();
+            if (dataConn && dataConn.open) {
+                dataConn.send({ type: 'aim', x: ctrlAimX, y: ctrlAimY });
+            }
+        }
+
+        function updateCoordReadout() {
+            const el = document.getElementById('aim-coord-label');
+            if (el) {
+                el.textContent = `조준 좌표: ${Math.round(ctrlAimX * 100)}%, ${Math.round(ctrlAimY * 100)}% · 배율 ${ctrlZoom.toFixed(1)}x`;
+            }
+        }
+
+        // 길쭉한 배율 다이얼 (1.0x ~ 4.0x) 렌더링
+        function renderZoomDialCanvas() {
+            const dialEl = document.getElementById('zoom-dial');
+            const dCanvas = document.getElementById('dial-canvas');
+            if (!dialEl || !dCanvas) return;
+
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const w = dialEl.clientWidth || 320;
+            const h = dialEl.clientHeight || 56;
+            dCanvas.width = Math.floor(w * dpr);
+            dCanvas.height = Math.floor(h * dpr);
+
+            const dCtx = dCanvas.getContext('2d');
+            dCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            dCtx.clearRect(0, 0, w, h);
+
+            // 다이얼 눈금: 1.0x ~ 4.0x (0.1x 간격), 현재 ctrlZoom이 중앙(w/2)에 오도록 스크롤
+            const pxPerUnit = w / 1.5; // 화면 너비당 1.5배율 범위 표시
+            const centerX = w / 2;
+
+            for (let step = 10; step <= 40; step++) {
+                const zVal = step / 10;
+                const xPos = centerX + (zVal - ctrlZoom) * pxPerUnit;
+                if (xPos < -20 || xPos > w + 20) continue;
+
+                const isMajor = step % 5 === 0; // 0.5x 단위 메이저 눈금
+                const tickH = isMajor ? 20 : 11;
+
+                dCtx.strokeStyle = isMajor ? '#22d3ee' : 'rgba(148, 163, 184, 0.45)';
+                dCtx.lineWidth = isMajor ? 2 : 1;
+                dCtx.beginPath();
+                dCtx.moveTo(xPos, h - 4);
+                dCtx.lineTo(xPos, h - 4 - tickH);
+                dCtx.stroke();
+
+                if (isMajor) {
+                    dCtx.fillStyle = '#cbd5e1';
+                    dCtx.font = 'bold 10px "Noto Sans KR"';
+                    dCtx.textAlign = 'center';
+                    dCtx.fillText(zVal.toFixed(1) + 'x', xPos, 15);
+                }
+            }
+
+            document.getElementById('dial-readout').textContent = ctrlZoom.toFixed(1) + 'x';
+        }
+
+        function updateZoomFromDial(newZoom) {
+            const clamped = Math.max(1.0, Math.min(4.0, Math.round(newZoom * 20) / 20));
+            ctrlZoom = clamped;
+            renderZoomDialCanvas();
+            updateCoordReadout();
+
+            const tickBucket = Math.round(ctrlZoom * 4); // 0.25x마다 틱 사운드
+            if (tickBucket !== lastTickStep) {
+                lastTickStep = tickBucket;
+                playTone('tick');
+            }
+
+            if (dataConn && dataConn.open) {
+                dataConn.send({ type: 'zoom', value: ctrlZoom });
+            }
+        }
+
+        function initControllerPad() {
+            renderZoomDialCanvas();
+            if (controllerBound) return;
+            controllerBound = true;
+
+            window.addEventListener('resize', () => {
+                if (!document.getElementById('ctrl-pad-panel').classList.contains('hidden')) {
+                    renderZoomDialCanvas();
+                }
+            });
+
+            // 1. 길쭉한 배율 다이얼 슬라이드 조작
+            const dialEl = document.getElementById('zoom-dial');
+            let dialDragging = false;
+            let dialLastX = 0;
+
+            const startDialDrag = (clientX) => {
+                ensureAudioCtx();
+                dialDragging = true;
+                dialLastX = clientX;
+            };
+            const moveDialDrag = (clientX) => {
+                if (!dialDragging) return;
+                const width = Math.max(200, dialEl.clientWidth || 320);
+                // 왼쪽으로 끌면 배율 증가, 오른쪽으로 끌면 배율 감소 (눈금 테이프 느낌)
+                const dx = dialLastX - clientX;
+                dialLastX = clientX;
+                const zoomDelta = (dx / width) * 1.8;
+                updateZoomFromDial(ctrlZoom + zoomDelta);
+            };
+            const endDialDrag = () => {
+                dialDragging = false;
+            };
+
+            dialEl.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                if (e.touches.length > 0) startDialDrag(e.touches[0].clientX);
+            }, { passive: false });
+            dialEl.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                if (e.touches.length > 0) moveDialDrag(e.touches[0].clientX);
+            }, { passive: false });
+            dialEl.addEventListener('touchend', endDialDrag);
+            dialEl.addEventListener('mousedown', (e) => startDialDrag(e.clientX));
+            window.addEventListener('mousemove', (e) => {
+                if (dialDragging) moveDialDrag(e.clientX);
+            });
+            window.addEventListener('mouseup', endDialDrag);
+
+            // 2. 터치패드 조준 (배율에 반비례하는 정밀 감도)
+            const padEl = document.getElementById('aim-touchpad');
+            const puckEl = document.getElementById('pad-puck');
+            let padDragging = false;
+            let padLastX = 0;
+            let padLastY = 0;
+
+            const placePuck = (clientX, clientY) => {
+                const rect = padEl.getBoundingClientRect();
+                const lx = Math.max(10, Math.min(rect.width - 10, clientX - rect.left));
+                const ly = Math.max(10, Math.min(rect.height - 10, clientY - rect.top));
+                puckEl.style.left = `${lx}px`;
+                puckEl.style.top = `${ly}px`;
+                puckEl.classList.remove('hidden');
+            };
+
+            const startPad = (clientX, clientY) => {
+                ensureAudioCtx();
+                padDragging = true;
+                padLastX = clientX;
+                padLastY = clientY;
+                placePuck(clientX, clientY);
+            };
+
+            const movePad = (clientX, clientY) => {
+                if (!padDragging) return;
+                placePuck(clientX, clientY);
+                const sens = 0.0042 / ctrlZoom;
+                ctrlAimX = clampNorm(ctrlAimX + (clientX - padLastX) * sens);
+                ctrlAimY = clampNorm(ctrlAimY + (clientY - padLastY) * sens);
+                padLastX = clientX;
+                padLastY = clientY;
+                sendAimUpdate();
+            };
+
+            const endPad = () => {
+                padDragging = false;
+                puckEl.classList.add('hidden');
+            };
+
+            padEl.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                if (e.touches.length > 0) startPad(e.touches[0].clientX, e.touches[0].clientY);
+            }, { passive: false });
+            padEl.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                if (e.touches.length > 0) movePad(e.touches[0].clientX, e.touches[0].clientY);
+            }, { passive: false });
+            padEl.addEventListener('touchend', endPad);
+            padEl.addEventListener('mousedown', (e) => startPad(e.clientX, e.clientY));
+            window.addEventListener('mousemove', (e) => {
+                if (padDragging) movePad(e.clientX, e.clientY);
+            });
+            window.addEventListener('mouseup', endPad);
+
+            // 3. 발사 버튼
+            const fireBtn = document.getElementById('btn-trigger-fire');
+            let lastFireMs = 0;
+            const handleFirePress = (e) => {
+                e.preventDefault();
+                const nowMs = Date.now();
+                if (nowMs - lastFireMs < 90) return; // touchstart + click 중복 방지
+                lastFireMs = nowMs;
+
+                ensureAudioCtx();
+                playTone('fire');
+                if (navigator.vibrate) {
+                    try { navigator.vibrate([35, 15, 25]); } catch (err) {}
+                }
+                if (dataConn && dataConn.open) {
+                    dataConn.send({ type: 'fire', x: ctrlAimX, y: ctrlAimY });
+                }
+            };
+
+            fireBtn.addEventListener('touchstart', handleFirePress, { passive: false });
+            fireBtn.addEventListener('mousedown', handleFirePress);
+        }
+    </script>
+</body>
+</html>
